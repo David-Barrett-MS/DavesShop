@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="DavesShopAPI.Tests/DavesShopAPI.Tests.csproj" />
+  <Project Path="DavesShopAPI/DavesShopAPI.csproj" />
+</Solution>
