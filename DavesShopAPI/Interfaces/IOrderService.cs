@@ -13,5 +13,9 @@ namespace DavesShopAPI.Interfaces
         Task<OrderResponse?> GetOrderByIdAsync(int userId, int orderId);
         Task<List<OrderResponse>> GetUserOrdersAsync(int userId, bool includeCart = false);
         Task<bool> CancelOrderAsync(int userId, int orderId);
+
+        // Admin methods
+        Task<List<OrderResponse>> GetAllOrdersAsync(bool includeCart = false);
+        Task<OrderResponse?> GetOrderByIdAdminAsync(int orderId);
     }
 }

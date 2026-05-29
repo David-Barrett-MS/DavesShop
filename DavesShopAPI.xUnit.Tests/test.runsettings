@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <!-- 
+    ====================================================================
+    Test Configuration for Visual Studio Test Explorer
+    ====================================================================
+    
+    HOW TO USE:
+    1. Update the values below with your API URL and admin credentials
+    2. In Visual Studio: Test → Configure Run Settings → Select Solution Wide runsettings File
+    3. Browse to this file and select it
+    4. Run your tests from Test Explorer
+    
+    You should see "test.runsettings" at the bottom of Test Explorer when active.
+    ====================================================================
+  -->
+  
+  <RunConfiguration>
+    <!-- Environment Variables for Integration Tests -->
+    <EnvironmentVariables>
+      
+      <!-- 
+        API Base URL
+        - Default: https://localhost:7123 (if not set)
+        - Common values:
+          * http://localhost:5000   (HTTP, port 5000)
+          * https://localhost:7123  (HTTPS, port 7123)
+          * Your production API URL
+      -->
+      <API_BASE_URL>http://localhost:5000</API_BASE_URL>
+      
+      <!-- 
+        Admin Username
+        - Required for AdminProductTests to run
+        - If not set, admin tests will be skipped
+      -->
+      <ADMIN_USERNAME>Dave</ADMIN_USERNAME>
+      
+      <!-- 
+        Admin Password
+        - Required for AdminProductTests to run
+        - SECURITY: Do not commit this file with real passwords to Git!
+        - Add test.runsettings to .gitignore if it contains real passwords
+      -->
+      <ADMIN_PASSWORD>OcJMwI5y6i@rm*7y</ADMIN_PASSWORD>
+      
+    </EnvironmentVariables>
+    
+    <!-- Test Execution Settings (Optional) -->
+    <!-- 
+      Uncomment to enable:
+      
+      <MaxCpuCount>0</MaxCpuCount>  
+      0 = Use all available cores for parallel test execution
+      1 = Run tests sequentially
+      
+      <ResultsDirectory>./TestResults</ResultsDirectory>
+      Specify where test results should be saved
+    -->
+    
+  </RunConfiguration>
+  
+  <!-- 
+    ====================================================================
+    SECURITY BEST PRACTICES
+    ====================================================================
+    
+    If this file contains real passwords:
+    
+    1. Add to .gitignore:
+       echo "test.runsettings" >> .gitignore
+    
+    2. Commit a template instead:
+       - Keep: test.runsettings.template (with placeholders)
+       - Ignore: test.runsettings (with real values)
+    
+    3. Team members copy template:
+       copy test.runsettings.template test.runsettings
+       (then fill in their own credentials)
+    
+    ====================================================================
+  -->
+  
+</RunSettings>

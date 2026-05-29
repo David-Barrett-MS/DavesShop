@@ -52,6 +52,7 @@ namespace DavesShopAPI
             builder.Services.AddScoped<IRoleService, RoleService>();
             builder.Services.AddScoped<IProductService, ProductService>();
             builder.Services.AddScoped<IOrderService, OrderService>();
+            builder.Services.AddScoped<IReportService, ReportService>();
 
             builder.Services.AddControllers();
 

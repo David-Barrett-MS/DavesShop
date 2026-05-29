@@ -1,4 +1,6 @@
 <Solution>
+  <Folder Name="/Solution Items/" />
   <Project Path="DavesShopAPI.Tests/DavesShopAPI.Tests.csproj" />
+  <Project Path="DavesShopAPI.xUnit.Tests/DavesShopAPI.xUnit.Tests.csproj" />
   <Project Path="DavesShopAPI/DavesShopAPI.csproj" />
 </Solution>

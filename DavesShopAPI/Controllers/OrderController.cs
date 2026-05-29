@@ -198,5 +198,40 @@ namespace DavesShopAPI.Controllers
                 return StatusCode(500, new { message = ex.Message });
             }
         }
+
+        // Admin endpoints
+        [HttpGet("admin/all")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<List<OrderResponse>>> GetAllOrdersAdmin([FromQuery] bool includeCart = false)
+        {
+            try
+            {
+                List<OrderResponse> allOrders = await _orderService.GetAllOrdersAsync(includeCart);
+                return Ok(allOrders);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = ex.Message });
+            }
+        }
+
+        [HttpGet("admin/{orderId}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<OrderResponse>> GetOrderByIdAdmin(int orderId)
+        {
+            try
+            {
+                OrderResponse? order = await _orderService.GetOrderByIdAdminAsync(orderId);
+                if (order == null)
+                {
+                    return NotFound(new { message = "Order not found" });
+                }
+                return Ok(order);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = ex.Message });
+            }
+        }
     }
 }

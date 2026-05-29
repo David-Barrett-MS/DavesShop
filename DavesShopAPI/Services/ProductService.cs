@@ -31,6 +31,39 @@ namespace DavesShopAPI.Services
                 .ToListAsync();
         }
 
+        public async Task<PagedResult<PublicProductResponse>> GetAllProductsPagedAsync(int page, int pageSize)
+        {
+            var query = _context.Products
+                .Where(p => p.DateDeleted == null)
+                .Include(p => p.Category);
+
+            var totalCount = await query.CountAsync();
+
+            var items = await query
+                .OrderBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new PublicProductResponse
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    Description = p.Description,
+                    Price = p.Price,
+                    ImageUrl = p.ImageUrl,
+                    CategoryName = p.Category.Name
+                })
+                .ToListAsync();
+
+            return new PagedResult<PublicProductResponse>
+            {
+                Items = items,
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = totalCount,
+                TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+            };
+        }
+
         public async Task<PublicProductResponse?> GetProductByIdAsync(int id)
         {
             PublicProductResponse? product = await _context.Products
@@ -69,6 +102,43 @@ namespace DavesShopAPI.Services
                     UpdatedAt = p.UpdatedAt
                 })
                 .ToListAsync();
+        }
+
+        public async Task<PagedResult<ProductResponse>> GetAllProductsAdminPagedAsync(int page, int pageSize)
+        {
+            var query = _context.Products
+                .Where(p => p.DateDeleted == null)
+                .Include(p => p.Category);
+
+            var totalCount = await query.CountAsync();
+
+            var items = await query
+                .OrderBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new ProductResponse
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    Description = p.Description,
+                    Price = p.Price,
+                    StockQuantity = p.StockQuantity,
+                    CategoryId = p.CategoryId,
+                    CategoryName = p.Category.Name,
+                    ImageUrl = p.ImageUrl,
+                    CreatedAt = p.CreatedAt,
+                    UpdatedAt = p.UpdatedAt
+                })
+                .ToListAsync();
+
+            return new PagedResult<ProductResponse>
+            {
+                Items = items,
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = totalCount,
+                TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+            };
         }
 
         public async Task<ProductResponse?> GetProductByIdAdminAsync(int id)
@@ -235,6 +305,64 @@ namespace DavesShopAPI.Services
             await _context.SaveChangesAsync();
 
             return DeleteCategoryResult.Successful();
+        }
+
+        public async Task<IEnumerable<PublicProductResponse>> SearchProductsAsync(string searchText)
+        {
+            string searchLower = searchText.ToLower();
+
+            return await _context.Products
+                .Where(p => p.DateDeleted == null && 
+                           (p.Name.ToLower().Contains(searchLower) || 
+                            (p.Description != null && p.Description.ToLower().Contains(searchLower))))
+                .Include(p => p.Category)
+                .Select(p => new PublicProductResponse
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    Description = p.Description,
+                    Price = p.Price,
+                    ImageUrl = p.ImageUrl,
+                    CategoryName = p.Category.Name
+                })
+                .ToListAsync();
+        }
+
+        public async Task<PagedResult<PublicProductResponse>> SearchProductsPagedAsync(string searchText, int page, int pageSize)
+        {
+            string searchLower = searchText.ToLower();
+
+            var query = _context.Products
+                .Where(p => p.DateDeleted == null && 
+                           (p.Name.ToLower().Contains(searchLower) || 
+                            (p.Description != null && p.Description.ToLower().Contains(searchLower))))
+                .Include(p => p.Category);
+
+            var totalCount = await query.CountAsync();
+
+            var items = await query
+                .OrderBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new PublicProductResponse
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    Description = p.Description,
+                    Price = p.Price,
+                    ImageUrl = p.ImageUrl,
+                    CategoryName = p.Category.Name
+                })
+                .ToListAsync();
+
+            return new PagedResult<PublicProductResponse>
+            {
+                Items = items,
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = totalCount,
+                TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+            };
         }
     }
 }

@@ -24,16 +24,50 @@ namespace DavesShopAPI.Controllers
 
         [HttpGet]
         [AllowAnonymous]
-        public async Task<IActionResult> GetAllProducts()
+        public async Task<IActionResult> GetAllProducts([FromQuery] int? page, [FromQuery] int? pageSize)
         {
+            // Validate and set paging parameters
+            int actualPage = page ?? 1;
+            int actualPageSize = pageSize ?? 50;
+
+            // Validate page size (max 1000)
+            if (actualPageSize > 1000)
+            {
+                return BadRequest(new { message = "Page size cannot exceed 1000" });
+            }
+
+            if (actualPage < 1)
+            {
+                return BadRequest(new { message = "Page number must be greater than 0" });
+            }
+
+            if (actualPageSize < 1)
+            {
+                return BadRequest(new { message = "Page size must be greater than 0" });
+            }
+
+            // Use paging if page or pageSize is specified
+            if (page.HasValue || pageSize.HasValue)
+            {
+                if (IsAdmin())
+                {
+                    PagedResult<ProductResponse> adminProducts = await _productService.GetAllProductsAdminPagedAsync(actualPage, actualPageSize);
+                    return Ok(adminProducts);
+                }
+
+                PagedResult<PublicProductResponse> products = await _productService.GetAllProductsPagedAsync(actualPage, actualPageSize);
+                return Ok(products);
+            }
+
+            // Legacy behavior: return all products if no paging parameters
             if (IsAdmin())
             {
                 IEnumerable<ProductResponse> adminProducts = await _productService.GetAllProductsAdminAsync();
                 return Ok(adminProducts);
             }
 
-            IEnumerable<PublicProductResponse> products = await _productService.GetAllProductsAsync();
-            return Ok(products);
+            IEnumerable<PublicProductResponse> allProducts = await _productService.GetAllProductsAsync();
+            return Ok(allProducts);
         }
 
         [HttpGet("{id}")]
@@ -158,6 +192,50 @@ namespace DavesShopAPI.Controllers
             }
 
             return Ok(new { message = "Category deleted successfully" });
+        }
+
+        [HttpGet("search")]
+        [AllowAnonymous]
+        public async Task<IActionResult> SearchProducts(
+            [FromQuery(Name = "$text")] string searchText,
+            [FromQuery] int? page,
+            [FromQuery] int? pageSize)
+        {
+            if (string.IsNullOrWhiteSpace(searchText))
+            {
+                return BadRequest(new { message = "Search text is required" });
+            }
+
+            // Validate and set paging parameters
+            int actualPage = page ?? 1;
+            int actualPageSize = pageSize ?? 50;
+
+            // Validate page size (max 1000)
+            if (actualPageSize > 1000)
+            {
+                return BadRequest(new { message = "Page size cannot exceed 1000" });
+            }
+
+            if (actualPage < 1)
+            {
+                return BadRequest(new { message = "Page number must be greater than 0" });
+            }
+
+            if (actualPageSize < 1)
+            {
+                return BadRequest(new { message = "Page size must be greater than 0" });
+            }
+
+            // Use paging if page or pageSize is specified
+            if (page.HasValue || pageSize.HasValue)
+            {
+                PagedResult<PublicProductResponse> pagedProducts = await _productService.SearchProductsPagedAsync(searchText, actualPage, actualPageSize);
+                return Ok(pagedProducts);
+            }
+
+            // Legacy behavior: return all results if no paging parameters
+            IEnumerable<PublicProductResponse> products = await _productService.SearchProductsAsync(searchText);
+            return Ok(products);
         }
     }
 }

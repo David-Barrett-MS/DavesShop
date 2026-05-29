@@ -345,6 +345,33 @@ namespace DavesShopAPI.Services
             return true;
         }
 
+        // Admin methods
+        public async Task<List<OrderResponse>> GetAllOrdersAsync(bool includeCart = false)
+        {
+            IQueryable<Order> query = _context.Orders
+                .Include(o => o.OrderItems)
+                .ThenInclude(oi => oi.Product);
+
+            if (!includeCart)
+            {
+                query = query.Where(o => o.Status != OrderStatus.Cart);
+            }
+
+            List<Order> orders = await query.OrderByDescending(o => o.CreatedAt).ToListAsync();
+
+            return orders.Select(MapToOrderResponse).ToList();
+        }
+
+        public async Task<OrderResponse?> GetOrderByIdAdminAsync(int orderId)
+        {
+            Order? order = await _context.Orders
+                .Include(o => o.OrderItems)
+                .ThenInclude(oi => oi.Product)
+                .FirstOrDefaultAsync(o => o.Id == orderId);
+
+            return order == null ? null : MapToOrderResponse(order);
+        }
+
         private OrderResponse MapToOrderResponse(Order order)
         {
             return new OrderResponse

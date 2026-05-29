@@ -1,0 +1,210 @@
+// Product Paging Tests - Add this method to your Program.cs test file
+
+static async Task TestProductPaging(ShopApiClient client, TestLogger logger, TestResults results)
+{
+    logger.LogSection("Testing Product Paging");
+
+    // Test 1: Get products with default paging (page 1, size 50)
+    logger.LogSubSection("Test: Get products with default paging (page 1, size 50)");
+    (bool success1, PagedResult<PublicProductResponse>? page1, string? error1) = 
+        await client.GetProductsPagedAsync(1, 50);
+    
+    if (success1 && page1 != null)
+    {
+        logger.LogSuccess($"Retrieved paged products: Page {page1.Page}/{page1.TotalPages}, " +
+                         $"{page1.Items.Count} items on page, {page1.TotalCount} total");
+        logger.Log($"  Page Size: {page1.PageSize}");
+        logger.Log($"  Has Previous: {page1.HasPreviousPage}");
+        logger.Log($"  Has Next: {page1.HasNextPage}");
+        results.RecordPass();
+    }
+    else
+    {
+        logger.LogError($"Failed to get paged products: {error1}");
+        results.RecordFail();
+    }
+
+    // Test 2: Get products with custom page size (10 items)
+    logger.LogSubSection("Test: Get products with custom page size (10 items)");
+    (bool success2, PagedResult<PublicProductResponse>? page2, string? error2) = 
+        await client.GetProductsPagedAsync(1, 10);
+    
+    if (success2 && page2 != null)
+    {
+        logger.LogSuccess($"Retrieved products with custom page size: {page2.Items.Count} items (requested 10)");
+        if (page2.Items.Count > 10)
+        {
+            logger.LogWarning($"Expected max 10 items, got {page2.Items.Count}");
+            results.RecordWarning();
+        }
+        results.RecordPass();
+    }
+    else
+    {
+        logger.LogError($"Failed to get paged products with custom size: {error2}");
+        results.RecordFail();
+    }
+
+    // Test 3: Get second page of products
+    logger.LogSubSection("Test: Get second page of products");
+    (bool success3, PagedResult<PublicProductResponse>? page3, string? error3) = 
+        await client.GetProductsPagedAsync(2, 10);
+    
+    if (success3 && page3 != null)
+    {
+        logger.LogSuccess($"Retrieved page 2: {page3.Items.Count} items");
+        logger.Log($"  Page {page3.Page} of {page3.TotalPages}");
+        logger.Log($"  Has Previous: {page3.HasPreviousPage}");
+        results.RecordPass();
+    }
+    else
+    {
+        logger.LogError($"Failed to get page 2: {error3}");
+        results.RecordFail();
+    }
+
+    // Test 4: Get products with maximum page size (1000)
+    logger.LogSubSection("Test: Get products with maximum page size (1000)");
+    (bool success4, PagedResult<PublicProductResponse>? page4, string? error4) = 
+        await client.GetProductsPagedAsync(1, 1000);
+    
+    if (success4 && page4 != null)
+    {
+        logger.LogSuccess($"Retrieved products with max page size: {page4.Items.Count} items");
+        logger.Log($"  Requested: 1000, Got: {page4.Items.Count}");
+        results.RecordPass();
+    }
+    else
+    {
+        logger.LogError($"Failed to get products with max page size: {error4}");
+        results.RecordFail();
+    }
+
+    // Test 5: Attempt page size over 1000 (should fail)
+    logger.LogSubSection("Test: Attempt page size over 1000 (should fail)");
+    (bool success5, PagedResult<PublicProductResponse>? page5, string? error5) = 
+        await client.GetProductsPagedAsync(1, 1001);
+    
+    if (!success5)
+    {
+        logger.LogSuccess($"Correctly rejected page size over 1000: {error5}");
+        results.RecordPass();
+    }
+    else
+    {
+        logger.LogError("Page size over 1000 should have been rejected but succeeded");
+        results.RecordFail();
+    }
+
+    // Test 6: Search products with paging
+    logger.LogSubSection("Test: Search products with paging");
+    (bool success6, PagedResult<PublicProductResponse>? page6, string? error6) = 
+        await client.SearchProductsPagedAsync("test", 1, 10);
+    
+    if (success6 && page6 != null)
+    {
+        logger.LogSuccess($"Search with paging successful: {page6.TotalCount} total matches, " +
+                         $"{page6.Items.Count} on page 1");
+        logger.Log($"  Page {page6.Page} of {page6.TotalPages}");
+        results.RecordPass();
+    }
+    else
+    {
+        logger.LogError($"Search with paging failed: {error6}");
+        results.RecordFail();
+    }
+
+    // Test 7: Search with paging (no results)
+    logger.LogSubSection("Test: Search products with paging (no results)");
+    (bool success7, PagedResult<PublicProductResponse>? page7, string? error7) = 
+        await client.SearchProductsPagedAsync("nonexistentproduct12345xyz", 1, 10);
+    
+    if (success7 && page7 != null)
+    {
+        if (page7.TotalCount == 0 && page7.Items.Count == 0)
+        {
+            logger.LogSuccess("Search with paging correctly returned empty results");
+            results.RecordPass();
+        }
+        else
+        {
+            logger.LogWarning($"Expected empty results but got {page7.TotalCount} total");
+            results.RecordWarning();
+        }
+    }
+    else
+    {
+        logger.LogError($"Search with paging (no results) failed: {error7}");
+        results.RecordFail();
+    }
+
+    // Test 8: Verify pagination metadata accuracy
+    logger.LogSubSection("Test: Verify pagination metadata is accurate");
+    (bool success8a, PagedResult<PublicProductResponse>? firstPage, string? error8a) = 
+        await client.GetProductsPagedAsync(1, 5);
+    
+    if (success8a && firstPage != null)
+    {
+        logger.Log($"First page: {firstPage.Items.Count} items, Total: {firstPage.TotalCount}");
+        
+        if (!firstPage.HasPreviousPage)
+        {
+            logger.LogSuccess("First page correctly shows HasPreviousPage = false");
+            results.RecordPass();
+        }
+        else
+        {
+            logger.LogError("First page should not have previous page");
+            results.RecordFail();
+        }
+
+        if (firstPage.TotalCount > 5)
+        {
+            if (firstPage.HasNextPage)
+            {
+                logger.LogSuccess("First page correctly shows HasNextPage = true");
+                results.RecordPass();
+
+                // Get second page
+                (bool success8b, PagedResult<PublicProductResponse>? secondPage, string? error8b) = 
+                    await client.GetProductsPagedAsync(2, 5);
+                
+                if (success8b && secondPage != null)
+                {
+                    if (secondPage.HasPreviousPage)
+                    {
+                        logger.LogSuccess("Second page correctly shows HasPreviousPage = true");
+                        results.RecordPass();
+                    }
+                    else
+                    {
+                        logger.LogError("Second page should have previous page");
+                        results.RecordFail();
+                    }
+                }
+            }
+            else
+            {
+                logger.LogError("First page should have next page when total > page size");
+                results.RecordFail();
+            }
+        }
+        else
+        {
+            logger.Log("Single page scenario - skipping next page tests");
+        }
+    }
+    else
+    {
+        logger.LogError($"Failed to get first page for metadata test: {error8a}");
+        results.RecordFail();
+    }
+
+    logger.Log("");
+}
+
+// USAGE INSTRUCTIONS:
+// 1. Add the method above to your DavesShopAPI.Tests/Program.cs file
+// 2. Call it from Main() after the TestProductSearch method:
+//    await TestProductPaging(client, logger, testResults);
+// 3. This tests both product list paging and search paging with various scenarios

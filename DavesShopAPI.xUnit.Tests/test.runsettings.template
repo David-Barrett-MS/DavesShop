@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <!-- 
+    ====================================================================
+    Test Configuration TEMPLATE for Visual Studio Test Explorer
+    ====================================================================
+    
+    This is a template file safe for version control (no passwords).
+    
+    TO USE:
+    1. Copy this file: test.runsettings.template → test.runsettings
+    2. Edit test.runsettings with your actual values
+    3. In Visual Studio: Test → Configure Run Settings → Select test.runsettings
+    4. Add test.runsettings to .gitignore (if it has passwords)
+    
+    ====================================================================
+  -->
+  
+  <RunConfiguration>
+    <EnvironmentVariables>
+      
+      <!-- API Base URL - Update with your API endpoint -->
+      <API_BASE_URL>http://localhost:5000</API_BASE_URL>
+      
+      <!-- Admin Username - Update with your admin username -->
+      <ADMIN_USERNAME>admin</ADMIN_USERNAME>
+      
+      <!-- Admin Password - REPLACE WITH YOUR PASSWORD -->
+      <ADMIN_PASSWORD>CHANGE_ME_TO_YOUR_PASSWORD</ADMIN_PASSWORD>
+      
+    </EnvironmentVariables>
+  </RunConfiguration>
+  
+</RunSettings>

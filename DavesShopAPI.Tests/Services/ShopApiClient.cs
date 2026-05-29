@@ -289,7 +289,90 @@ namespace DavesShopAPI.Tests.Services
             }
         }
 
+        public async Task<(bool success, List<PublicProductResponse>? products, string? error)> SearchProductsAsync(string searchText)
+        {
+            try
+            {
+                string encodedSearchText = Uri.EscapeDataString(searchText);
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/product/search?$text={encodedSearchText}");
+                if (response.IsSuccessStatusCode)
+                {
+                    List<PublicProductResponse>? products = await response.Content.ReadFromJsonAsync<List<PublicProductResponse>>();
+                    return (true, products, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, PagedResult<PublicProductResponse>? products, string? error)> GetProductsPagedAsync(int page, int pageSize)
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/product?page={page}&pageSize={pageSize}");
+                if (response.IsSuccessStatusCode)
+                {
+                    PagedResult<PublicProductResponse>? products = await response.Content.ReadFromJsonAsync<PagedResult<PublicProductResponse>>();
+                    return (true, products, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, PagedResult<ProductResponse>? products, string? error)> GetProductsAdminPagedAsync(int page, int pageSize)
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/product?page={page}&pageSize={pageSize}");
+                if (response.IsSuccessStatusCode)
+                {
+                    PagedResult<ProductResponse>? products = await response.Content.ReadFromJsonAsync<PagedResult<ProductResponse>>();
+                    return (true, products, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, PagedResult<PublicProductResponse>? products, string? error)> SearchProductsPagedAsync(string searchText, int page, int pageSize)
+        {
+            try
+            {
+                string encodedSearchText = Uri.EscapeDataString(searchText);
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/product/search?$text={encodedSearchText}&page={page}&pageSize={pageSize}");
+                if (response.IsSuccessStatusCode)
+                {
+                    PagedResult<PublicProductResponse>? products = await response.Content.ReadFromJsonAsync<PagedResult<PublicProductResponse>>();
+                    return (true, products, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
         public async Task<(bool success, List<ProductResponse>? products, string? error)> GetProductsAdminAsync()
+
         {
             try
             {
@@ -373,6 +456,25 @@ namespace DavesShopAPI.Tests.Services
             }
         }
 
+        public async Task<(bool success, string? error)> ClearCartAsync()
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.DeleteAsync("/api/order/cart");
+                if (response.IsSuccessStatusCode)
+                {
+                    return (true, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, ex.Message);
+            }
+        }
+
         public async Task<(bool success, OrderResponse? order, string? error)> CheckoutAsync(CheckoutRequest request)
         {
             try
@@ -402,6 +504,140 @@ namespace DavesShopAPI.Tests.Services
                 {
                     List<OrderResponse>? orders = await response.Content.ReadFromJsonAsync<List<OrderResponse>>();
                     return (true, orders, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, OrderResponse? order, string? error)> GetOrderByIdAsync(int orderId)
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/order/{orderId}");
+                if (response.IsSuccessStatusCode)
+                {
+                    OrderResponse? order = await response.Content.ReadFromJsonAsync<OrderResponse>();
+                    return (true, order, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, List<OrderResponse>? orders, string? error)> GetAllOrdersAdminAsync(bool includeCart = false)
+        {
+            try
+            {
+                string url = $"/api/order/admin/all?includeCart={includeCart}";
+                HttpResponseMessage response = await _httpClient.GetAsync(url);
+                if (response.IsSuccessStatusCode)
+                {
+                    List<OrderResponse>? orders = await response.Content.ReadFromJsonAsync<List<OrderResponse>>();
+                    return (true, orders, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, OrderResponse? order, string? error)> GetOrderByIdAdminAsync(int orderId)
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/order/admin/{orderId}");
+                if (response.IsSuccessStatusCode)
+                {
+                    OrderResponse? order = await response.Content.ReadFromJsonAsync<OrderResponse>();
+                    return (true, order, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        #endregion
+
+        #region Report Endpoints
+
+        public async Task<(bool success, SalesReportSummary? report, string? error)> GetSalesReportAsync(
+            DateTime? fromDate = null, DateTime? toDate = null, string groupBy = "month")
+        {
+            try
+            {
+                string queryParams = $"?groupBy={groupBy}";
+                if (fromDate.HasValue)
+                    queryParams += $"&fromDate={fromDate.Value:yyyy-MM-dd}";
+                if (toDate.HasValue)
+                    queryParams += $"&toDate={toDate.Value:yyyy-MM-dd}";
+
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/report/sales{queryParams}");
+                if (response.IsSuccessStatusCode)
+                {
+                    SalesReportSummary? report = await response.Content.ReadFromJsonAsync<SalesReportSummary>();
+                    return (true, report, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, List<TopProductResponse>? products, string? error)> GetTopProductsAsync(
+            int limit = 10, string orderBy = "totalsold")
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/report/products?limit={limit}&orderBy={orderBy}");
+                if (response.IsSuccessStatusCode)
+                {
+                    List<TopProductResponse>? products = await response.Content.ReadFromJsonAsync<List<TopProductResponse>>();
+                    return (true, products, null);
+                }
+
+                string errorContent = await response.Content.ReadAsStringAsync();
+                return (false, null, $"Status: {response.StatusCode}, Error: {errorContent}");
+            }
+            catch (Exception ex)
+            {
+                return (false, null, ex.Message);
+            }
+        }
+
+        public async Task<(bool success, List<TopCustomerResponse>? customers, string? error)> GetTopCustomersAsync(
+            int limit = 10, string orderBy = "totalordervalue")
+        {
+            try
+            {
+                HttpResponseMessage response = await _httpClient.GetAsync($"/api/report/customers?limit={limit}&orderBy={orderBy}");
+                if (response.IsSuccessStatusCode)
+                {
+                    List<TopCustomerResponse>? customers = await response.Content.ReadFromJsonAsync<List<TopCustomerResponse>>();
+                    return (true, customers, null);
                 }
 
                 string errorContent = await response.Content.ReadAsStringAsync();

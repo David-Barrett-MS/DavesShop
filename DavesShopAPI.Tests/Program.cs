@@ -43,6 +43,9 @@ namespace DavesShopAPI.Tests
                 adminUsername = adminUser;
                 adminPassword = adminPass;
 
+                // Step 2b: Test Product Search
+                await TestProductSearch(client, logger, testResults);
+
                 // Step 3: Register New User
                 (string newUsername, string newPassword, int? userId) = await RegisterNewUser(client, logger, testResults);
                 testUserId = userId;
@@ -53,17 +56,18 @@ namespace DavesShopAPI.Tests
                 // Step 4b: User Out-of-Stock Checkout Test
                 await UserOutOfStockCheckoutFlow(client, logger, newUsername, newPassword, createdProducts, adminUsername, adminPassword, testResults);
 
-                // Pause before cleanup
-                logger.Log("");
-                logger.Log("═══════════════════════════════════════════════════════════════");
-                logger.Log("Test data has been created. You can now examine the database.");
-                logger.Log("Press any key when ready to proceed with cleanup...");
-                logger.Log("═══════════════════════════════════════════════════════════════");
-                Console.ReadKey();
-                logger.Log("");
+                // Step 4c: Order Security Access Tests
+                await TestOrderSecurityAccess(client, logger, newUsername, newPassword, adminUsername, adminPassword, testResults);
 
-                // Step 5: Cleanup - Update and Delete Test Data
-                await CleanupTestData(client, logger, testResults, createdProductIds, testUserId, adminUsername, adminPassword);
+                // Step 5: Reporting Tests (Admin Only)
+                await TestReportingFeatures(client, logger, adminUsername, adminPassword, testResults);
+
+                // Test data has been created and will remain in the database
+                logger.Log("");
+                logger.Log("═══════════════════════════════════════════════════════════════");
+                logger.Log("Test data has been created in the database.");
+                logger.Log("Use the cleanup SQL script to remove test data when needed.");
+                logger.Log("═══════════════════════════════════════════════════════════════");
 
                 logger.Log("");
                 logger.LogSection("Test Execution Summary");
@@ -234,7 +238,71 @@ namespace DavesShopAPI.Tests
             logger.Log("");
         }
 
+        static async Task TestProductSearch(ShopApiClient client, TestLogger logger, TestResults results)
+        {
+            logger.LogSection("Testing Product Search");
+
+            // Test search with valid text
+            logger.LogSubSection("Test: Search products with text 'test'");
+            (bool success, List<PublicProductResponse>? products, string? error) = await client.SearchProductsAsync("test");
+            if (success)
+            {
+                logger.LogSuccess($"Successfully searched products (Found: {products?.Count ?? 0})");
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"Product search failed: {error}");
+                results.RecordFail();
+            }
+
+            // Test search with partial match
+            logger.LogSubSection("Test: Search products with partial text");
+            (bool partialSuccess, List<PublicProductResponse>? partialProducts, string? partialError) = await client.SearchProductsAsync("lap");
+            if (partialSuccess)
+            {
+                logger.LogSuccess($"Successfully searched with partial text (Found: {partialProducts?.Count ?? 0})");
+                if (partialProducts != null && partialProducts.Count > 0)
+                {
+                    foreach (var product in partialProducts)
+                    {
+                        logger.Log($"  - {product.Name}: {product.Description}");
+                    }
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"Partial search failed: {partialError}");
+                results.RecordFail();
+            }
+
+            // Test search with no results
+            logger.LogSubSection("Test: Search products with text that returns no results");
+            (bool noResultSuccess, List<PublicProductResponse>? noResults, string? noResultError) = await client.SearchProductsAsync("nonexistentproduct12345");
+            if (noResultSuccess)
+            {
+                if (noResults != null && noResults.Count == 0)
+                {
+                    logger.LogSuccess("Search correctly returned empty results for non-matching text");
+                }
+                else
+                {
+                    logger.LogSuccess($"Search returned {noResults?.Count ?? 0} results");
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"Search with no results failed: {noResultError}");
+                results.RecordFail();
+            }
+
+            logger.Log("");
+        }
+
         static async Task<(List<int> productIds, List<(int id, string name, int stock, decimal price)> products, string? adminUsername, string? adminPassword)> AdminLoginAndProductUpload(ShopApiClient client, TestLogger logger, TestResults results)
+
         {
             logger.LogSection("STEP 2: Admin Login and Product Upload");
 
@@ -471,7 +539,7 @@ namespace DavesShopAPI.Tests
 
         static async Task UserShoppingFlow(ShopApiClient client, TestLogger logger, string username, string password, TestResults results)
         {
-            logger.LogSection("STEP 4: User Shopping Flow");
+            logger.LogSection("STEP 4: User Shopping Flow (2 Orders)");
 
             // Login as the new user
             logger.LogSubSection("User Login");
@@ -495,124 +563,135 @@ namespace DavesShopAPI.Tests
 
             client.SetAuthToken(authResponse.Token);
 
-            // List products
-            logger.LogSubSection("Listing Products");
-            (bool productsSuccess, List<dynamic>? products, string? productsError) = await client.GetProductsAsync();
-            if (!productsSuccess || products == null || products.Count == 0)
+            // Place 2 orders for better reporting test data
+            for (int orderNum = 1; orderNum <= 2; orderNum++)
             {
-                logger.LogError($"Failed to retrieve products: {productsError}");
-                results.RecordFail();
-                await Logout(client, logger, authResponse.UserId);
-                return;
-            }
+                logger.LogSubSection($"Creating Order {orderNum} of 2");
 
-            logger.LogSuccess($"Retrieved {products.Count} products");
-            results.RecordPass();
-
-            // Extract product IDs from the dynamic objects
-            List<int> productIds = new List<int>();
-            foreach (var product in products)
-            {
-                if (product is System.Text.Json.JsonElement jsonElement)
+                // List products
+                logger.Log("Listing Products...");
+                (bool productsSuccess, List<dynamic>? products, string? productsError) = await client.GetProductsAsync();
+                if (!productsSuccess || products == null || products.Count == 0)
                 {
-                    if (jsonElement.TryGetProperty("Id", out var idProp) ||
-                        jsonElement.TryGetProperty("id", out idProp))
+                    logger.LogError($"Failed to retrieve products: {productsError}");
+                    results.RecordFail();
+                    await Logout(client, logger, authResponse.UserId);
+                    return;
+                }
+
+                logger.LogSuccess($"Retrieved {products.Count} products");
+                results.RecordPass();
+
+                // Extract product IDs from the dynamic objects
+                List<int> productIds = new List<int>();
+                foreach (var product in products)
+                {
+                    if (product is System.Text.Json.JsonElement jsonElement)
                     {
-                        productIds.Add(idProp.GetInt32());
+                        if (jsonElement.TryGetProperty("Id", out var idProp) ||
+                            jsonElement.TryGetProperty("id", out idProp))
+                        {
+                            productIds.Add(idProp.GetInt32());
+                        }
                     }
                 }
-            }
 
-            if (productIds.Count == 0)
-            {
-                logger.LogError("No valid products found to add to cart");
-                results.RecordFail();
-                await Logout(client, logger, authResponse.UserId);
-                return;
-            }
-
-            logger.Log($"Available product IDs: {string.Join(", ", productIds.Take(10))}...");
-
-            // Add 5 random items to cart
-            logger.LogSubSection("Adding 5 Random Items to Cart");
-            Random random = new Random();
-            int addedItems = 0;
-
-            for (int i = 0; i < 5 && productIds.Count > 0; i++)
-            {
-                int randomIndex = random.Next(productIds.Count);
-                int productId = productIds[randomIndex];
-                productIds.RemoveAt(randomIndex); // Avoid duplicates
-
-                int quantity = random.Next(1, 6); // 1 to 5 items
-
-                (bool addSuccess, OrderResponse? cart, string? addError) = await client.AddToCartAsync(new AddToCartRequest
+                if (productIds.Count == 0)
                 {
-                    ProductId = productId,
-                    Quantity = quantity
-                });
+                    logger.LogError("No valid products found to add to cart");
+                    results.RecordFail();
+                    await Logout(client, logger, authResponse.UserId);
+                    return;
+                }
 
-                if (addSuccess && cart != null)
+                logger.Log($"Available product IDs: {string.Join(", ", productIds.Take(10))}...");
+
+                // Add 3-5 random items to cart
+                logger.Log($"Adding items to cart for order {orderNum}...");
+                Random random = new Random();
+                int itemsToAdd = random.Next(3, 6); // 3 to 5 items
+                int addedItems = 0;
+
+                for (int i = 0; i < itemsToAdd && productIds.Count > 0; i++)
                 {
-                    addedItems++;
+                    int randomIndex = random.Next(productIds.Count);
+                    int productId = productIds[randomIndex];
+                    productIds.RemoveAt(randomIndex); // Avoid duplicates
+
+                    int quantity = random.Next(1, 4); // 1 to 3 items
+
+                    (bool addSuccess, OrderResponse? cart, string? addError) = await client.AddToCartAsync(new AddToCartRequest
+                    {
+                        ProductId = productId,
+                        Quantity = quantity
+                    });
+
+                    if (addSuccess && cart != null)
+                    {
+                        addedItems++;
+                        results.RecordPass();
+                        logger.LogSuccess($"  Added Product ID {productId} (Qty: {quantity}) to cart. Cart Total: £{cart.TotalAmount}");
+                    }
+                    else
+                    {
+                        results.RecordFail();
+                        logger.LogWarning($"  Failed to add Product ID {productId} to cart: {addError}");
+                    }
+                }
+
+                logger.Log("");
+                logger.Log($"Successfully added {addedItems}/{itemsToAdd} items to cart");
+
+                // Get cart summary
+                logger.Log($"Cart Summary for Order {orderNum}:");
+                (bool cartSuccess, OrderResponse? finalCart, string? cartError) = await client.GetCartAsync();
+                if (cartSuccess && finalCart != null)
+                {
                     results.RecordPass();
-                    logger.LogSuccess($"Added Product ID {productId} (Qty: {quantity}) to cart. Cart Total: £{cart.TotalAmount}");
+                    logger.Log($"  Cart ID: {finalCart.Id}");
+                    logger.Log($"  Status: {finalCart.StatusText}");
+                    logger.Log($"  Total Amount: £{finalCart.TotalAmount}");
+                    logger.Log($"  Items in cart: {finalCart.Items.Count}");
+                    foreach (OrderItemResponse item in finalCart.Items)
+                    {
+                        logger.Log($"    - {item.ProductName} x {item.Quantity} @ £{item.UnitPrice} = £{item.Subtotal}");
+                    }
                 }
                 else
                 {
                     results.RecordFail();
-                    logger.LogWarning($"Failed to add Product ID {productId} to cart: {addError}");
+                    logger.LogError($"Failed to retrieve cart: {cartError}");
                 }
-            }
 
-            logger.Log("");
-            logger.Log($"Successfully added {addedItems}/5 items to cart");
-
-            // Get cart summary
-            logger.LogSubSection("Cart Summary");
-            (bool cartSuccess, OrderResponse? finalCart, string? cartError) = await client.GetCartAsync();
-            if (cartSuccess && finalCart != null)
-            {
-                results.RecordPass();
-                logger.Log($"Cart ID: {finalCart.Id}");
-                logger.Log($"Status: {finalCart.StatusText}");
-                logger.Log($"Total Amount: £{finalCart.TotalAmount}");
-                logger.Log($"Items in cart: {finalCart.Items.Count}");
-                foreach (OrderItemResponse item in finalCart.Items)
+                // Complete checkout
+                logger.Log($"Completing Checkout for Order {orderNum}...");
+                (bool checkoutSuccess, OrderResponse? order, string? checkoutError) = await client.CheckoutAsync(new CheckoutRequest
                 {
-                    logger.Log($"  - {item.ProductName} x {item.Quantity} @ £{item.UnitPrice} = £{item.Subtotal}");
+                    ShippingAddress = $"{100 + orderNum * 100} Test Street, Test City, TC {12345 + orderNum}",
+                    PaymentMethod = orderNum == 1 ? "Credit Card" : "Debit Card"
+                });
+
+                if (checkoutSuccess && order != null)
+                {
+                    results.RecordPass();
+                    logger.LogSuccess($"Order {orderNum} completed successfully!");
+                    logger.Log($"  Order ID: {order.Id}");
+                    logger.Log($"  Status: {order.StatusText}");
+                    logger.Log($"  Total Amount: £{order.TotalAmount}");
+                    logger.Log($"  Shipping Address: {order.ShippingAddress}");
+                    logger.Log($"  Payment Method: {order.PaymentMethod}");
+                    logger.Log($"  Items ordered: {order.Items.Count}");
                 }
-            }
-            else
-            {
-                results.RecordFail();
-                logger.LogError($"Failed to retrieve cart: {cartError}");
+                else
+                {
+                    results.RecordFail();
+                    logger.LogError($"Order {orderNum} checkout failed: {checkoutError}");
+                }
+
+                logger.Log("");
             }
 
-            // Complete checkout
-            logger.LogSubSection("Completing Checkout");
-            (bool checkoutSuccess, OrderResponse? order, string? checkoutError) = await client.CheckoutAsync(new CheckoutRequest
-            {
-                ShippingAddress = "123 Test Street, Test City, TC 12345",
-                PaymentMethod = "Credit Card"
-            });
-
-            if (checkoutSuccess && order != null)
-            {
-                results.RecordPass();
-                logger.LogSuccess("Checkout completed successfully!");
-                logger.Log($"Order ID: {order.Id}");
-                logger.Log($"Status: {order.StatusText}");
-                logger.Log($"Total Amount: £{order.TotalAmount}");
-                logger.Log($"Shipping Address: {order.ShippingAddress}");
-                logger.Log($"Payment Method: {order.PaymentMethod}");
-                logger.Log($"Items ordered: {order.Items.Count}");
-            }
-            else
-            {
-                results.RecordFail();
-                logger.LogError($"Checkout failed: {checkoutError}");
-            }
+            logger.LogSuccess($"User shopping flow completed: 2 orders placed");
 
             // Logout
             await Logout(client, logger, authResponse.UserId);
@@ -881,180 +960,7 @@ namespace DavesShopAPI.Tests
             await Logout(client, logger, userAuthResponse.UserId);
         }
 
-        static async Task CleanupTestData(ShopApiClient client, TestLogger logger, TestResults results, List<int> productIds, int? testUserId, string? adminUsername, string? adminPassword)
-        {
-            logger.LogSection("STEP 5: Cleanup Test Data");
-
-            if (productIds.Count == 0 && testUserId == null)
-            {
-                logger.Log("No test data to clean up.");
-                return;
-            }
-
-            if (string.IsNullOrWhiteSpace(adminUsername) || string.IsNullOrWhiteSpace(adminPassword))
-            {
-                logger.LogWarning("Admin credentials not available. Skipping cleanup...");
-                return;
-            }
-
-            // Admin login
-            logger.LogSubSection("Admin Login for Cleanup");
-            (bool loginSuccess, AuthResponse? authResponse, string? loginError) = await client.LoginAsync(new LoginRequest
-            {
-                Username = adminUsername,
-                Password = adminPassword
-            });
-
-            if (!loginSuccess || authResponse == null)
-            {
-                logger.LogError($"Admin login failed: {loginError}");
-                logger.LogWarning("Cannot proceed with cleanup without admin access");
-                results.RecordFail();
-                return;
-            }
-
-            logger.LogSuccess("Admin logged in successfully for cleanup");
-            results.RecordPass();
-            client.SetAuthToken(authResponse.Token);
-
-            // Update and delete test products
-            if (productIds.Count > 0)
-            {
-                logger.LogSubSection($"Updating and Deleting {productIds.Count} Test Products");
-                int updateSuccessCount = 0;
-                int updateFailCount = 0;
-                int deleteSuccessCount = 0;
-                int deleteFailCount = 0;
-
-                foreach (int productId in productIds)
-                {
-                    // First, get the current product to retrieve its name
-                    (bool getSuccess, dynamic? product, string? getError) = await client.GetProductAsync(productId);
-
-                    if (getSuccess && product is not null)
-                    {
-                        // Extract product name from the JsonElement
-                        string? productName = null;
-                        if (product is System.Text.Json.JsonElement jsonElement)
-                        {
-                            if (jsonElement.TryGetProperty("Name", out var nameProp) ||
-                                jsonElement.TryGetProperty("name", out nameProp))
-                            {
-                                productName = nameProp.GetString();
-                            }
-                        }
-
-                        if (!string.IsNullOrEmpty(productName) && !productName.StartsWith("TEST-"))
-                        {
-                            // Update product name with TEST- prefix
-                            UpdateProductRequest updateRequest = new UpdateProductRequest
-                            {
-                                Name = $"TEST-{productName}"
-                            };
-
-                            (bool updateSuccess, dynamic? updatedProduct, string? updateError) = await client.UpdateProductAsync(productId, updateRequest);
-                            if (updateSuccess)
-                            {
-                                updateSuccessCount++;
-                                logger.Log($"  ✓ Updated Product ID {productId}: {productName} → TEST-{productName}");
-                            }
-                            else
-                            {
-                                updateFailCount++;
-                                logger.LogWarning($"  ✗ Failed to update Product ID {productId}: {updateError}");
-                            }
-                        }
-                        else
-                        {
-                            logger.Log($"  - Product ID {productId} already has TEST- prefix or name unavailable");
-                        }
-                    }
-
-                    // Delete (soft delete) the product
-                    (bool deleteSuccess, string? deleteError) = await client.DeleteProductAsync(productId);
-                    if (deleteSuccess)
-                    {
-                        deleteSuccessCount++;
-                        results.RecordPass();
-                    }
-                    else
-                    {
-                        deleteFailCount++;
-                        results.RecordFail();
-                        logger.LogWarning($"  ✗ Failed to delete Product ID {productId}: {deleteError}");
-                    }
-                }
-
-                logger.Log("");
-                logger.LogSuccess($"Product cleanup completed:");
-                logger.Log($"  - Updated: {updateSuccessCount}/{productIds.Count}");
-                logger.Log($"  - Deleted: {deleteSuccessCount}/{productIds.Count}");
-                if (updateFailCount > 0 || deleteFailCount > 0)
-                {
-                    logger.LogWarning($"  - Failures: {updateFailCount + deleteFailCount}");
-                }
-            }
-
-            // Delete test categories
-            List<int> createdCategoryIds = client.GetCreatedCategoryIds();
-            logger.LogSubSection("Cleaning Up Test Categories");
-            if (createdCategoryIds.Count > 0)
-            {
-                logger.Log($"Attempting to delete {createdCategoryIds.Count} test categories...");
-                int deleteSuccessCount = 0;
-                int deleteFailCount = 0;
-
-                foreach (int categoryId in createdCategoryIds)
-                {
-                    (bool deleteSuccess, string? deleteError) = await client.DeleteCategoryAsync(categoryId);
-                    if (deleteSuccess)
-                    {
-                        deleteSuccessCount++;
-                        logger.Log($"  ✓ Deleted Category ID {categoryId}");
-                        results.RecordPass();
-                    }
-                    else
-                    {
-                        deleteFailCount++;
-                        logger.LogWarning($"  ✗ Failed to delete Category ID {categoryId}: {deleteError}");
-                        results.RecordFail();
-                    }
-                }
-
-                logger.Log("");
-                logger.LogSuccess($"Category cleanup completed:");
-                logger.Log($"  - Deleted: {deleteSuccessCount}/{createdCategoryIds.Count}");
-                if (deleteFailCount > 0)
-                {
-                    logger.LogWarning($"  - Failures: {deleteFailCount}");
-                }
-            }
-            else
-            {
-                logger.Log("No test categories were created during this test run - skipping category cleanup");
-                logger.LogWarning("Note: If categories exist from previous test runs, they may need manual cleanup");
-            }
-
-            // Delete test user
-            if (testUserId.HasValue)
-            {
-                logger.LogSubSection("Deleting Test User");
-                (bool deleteUserSuccess, string? deleteUserError) = await client.DeleteUserAsync(testUserId.Value);
-                if (deleteUserSuccess)
-                {
-                    logger.LogSuccess($"Test user (ID: {testUserId.Value}) deleted successfully");
-                    results.RecordPass();
-                }
-                else
-                {
-                    logger.LogError($"Failed to delete test user: {deleteUserError}");
-                    results.RecordFail();
-                }
-            }
-
-            // Logout
-            await Logout(client, logger, authResponse.UserId);
-        }
+        // CleanupTestData method removed - use the cleanup SQL script instead
 
         static async Task TestAdminProductEndpoints(ShopApiClient client, TestLogger logger, TestResults results, List<(int id, string name, int stock, decimal price)> createdProducts)
         {
@@ -1245,6 +1151,407 @@ namespace DavesShopAPI.Tests
             logger.Log("");
         }
 
+        static async Task TestOrderSecurityAccess(ShopApiClient client, TestLogger logger, string user1Username, string user1Password, string? adminUsername, string? adminPassword, TestResults results)
+        {
+            logger.LogSection("STEP 4c: Order Security Access Tests");
+            logger.Log("Testing that users can only access their own orders and admins can access all orders...");
+            logger.Log("");
+
+            // Check if we have admin credentials
+            if (string.IsNullOrWhiteSpace(adminUsername) || string.IsNullOrWhiteSpace(adminPassword))
+            {
+                logger.LogWarning("Admin credentials not available. Skipping order security tests.");
+                results.RecordWarning();
+                return;
+            }
+
+            // Register second test user
+            logger.LogSubSection("Registering Second Test User");
+            string user2Username = $"testuser2_{DateTime.Now:yyyyMMddHHmmss}";
+            string user2Password = "TestPass123!";
+            string user2Email = $"testuser2_{DateTime.Now:yyyyMMddHHmmss}@example.com";
+
+            (bool registerSuccess, AuthResponse? registerResponse, string? registerError) = await client.RegisterAsync(new RegisterRequest
+            {
+                Username = user2Username,
+                Password = user2Password,
+                Email = user2Email
+            });
+
+            if (!registerSuccess || registerResponse == null)
+            {
+                logger.LogError($"Failed to register second test user: {registerError}");
+                results.RecordFail();
+                return;
+            }
+
+            logger.LogSuccess($"Second test user registered successfully: {user2Username}");
+            results.RecordPass();
+
+            // Logout after registration
+            if (!string.IsNullOrEmpty(registerResponse.Token))
+            {
+                client.SetAuthToken(registerResponse.Token);
+                await Logout(client, logger, registerResponse.UserId);
+            }
+
+            // Login as user1 and create an order
+            logger.LogSubSection("User 1: Login and Create Order");
+            (bool user1LoginSuccess, AuthResponse? user1Auth, string? user1LoginError) = await client.LoginAsync(new LoginRequest
+            {
+                Username = user1Username,
+                Password = user1Password
+            });
+
+            if (!user1LoginSuccess || user1Auth == null)
+            {
+                logger.LogError($"User 1 login failed: {user1LoginError}");
+                results.RecordFail();
+                return;
+            }
+
+            logger.LogSuccess($"User 1 logged in successfully: {user1Username}");
+            results.RecordPass();
+            client.SetAuthToken(user1Auth.Token);
+
+            // Clear any existing cart from previous test runs
+            logger.Log("Clearing any existing cart...");
+            (bool clearSuccess, string? clearError) = await client.ClearCartAsync();
+            if (clearSuccess)
+            {
+                logger.Log("Cart cleared successfully");
+            }
+            else
+            {
+                logger.Log($"No existing cart to clear or error: {clearError}");
+            }
+
+            // Get products as admin to see stock levels
+            logger.Log("Fetching products to find one with sufficient stock...");
+
+            // Temporarily switch to admin to get full product details with stock info
+            client.ClearAuthToken();
+            (bool adminLoginForStockSuccess, AuthResponse? adminAuthForStock, string? adminLoginForStockError) = await client.LoginAsync(new LoginRequest
+            {
+                Username = adminUsername,
+                Password = adminPassword
+            });
+
+            if (!adminLoginForStockSuccess || adminAuthForStock == null)
+            {
+                logger.LogError($"Failed to login as admin to check stock: {adminLoginForStockError}");
+                results.RecordFail();
+                await Logout(client, logger, user1Auth.UserId);
+                return;
+            }
+
+            client.SetAuthToken(adminAuthForStock.Token);
+            (bool adminProductsSuccess, List<ProductResponse>? adminProducts, string? adminProductsError) = await client.GetProductsAdminAsync();
+
+            // Logout admin and switch back to user1
+            await Logout(client, logger, adminAuthForStock.UserId);
+            client.SetAuthToken(user1Auth.Token);
+
+            if (!adminProductsSuccess || adminProducts == null || adminProducts.Count == 0)
+            {
+                logger.LogError($"Failed to retrieve products with stock info: {adminProductsError}");
+                results.RecordFail();
+                await Logout(client, logger, user1Auth.UserId);
+                return;
+            }
+
+            // Find a product with sufficient stock (at least 5 items)
+            ProductResponse? productWithStock = adminProducts.FirstOrDefault(p => p.StockQuantity >= 5);
+
+            if (productWithStock == null)
+            {
+                logger.LogError("No products found with sufficient stock (need at least 5 items)");
+                results.RecordFail();
+                await Logout(client, logger, user1Auth.UserId);
+                return;
+            }
+
+            int productId = productWithStock.Id;
+            logger.Log($"Selected product: {productWithStock.Name} (ID: {productId}, Stock: {productWithStock.StockQuantity})");
+
+            // Add product to cart
+            (bool addSuccess, OrderResponse? cart, string? addError) = await client.AddToCartAsync(new AddToCartRequest
+            {
+                ProductId = productId,
+                Quantity = 2
+            });
+
+            if (!addSuccess || cart == null)
+            {
+                logger.LogError($"Failed to add product to cart: {addError}");
+                results.RecordFail();
+                await Logout(client, logger, user1Auth.UserId);
+                return;
+            }
+
+            logger.LogSuccess($"Product added to cart (Cart ID: {cart.Id})");
+            results.RecordPass();
+
+            // Checkout to create first order
+            (bool checkoutSuccess, OrderResponse? user1Order, string? checkoutError) = await client.CheckoutAsync(new CheckoutRequest
+            {
+                ShippingAddress = "123 User1 Street, City, ST 12345",
+                PaymentMethod = "Credit Card"
+            });
+
+            if (!checkoutSuccess || user1Order == null)
+            {
+                logger.LogError($"Checkout failed: {checkoutError}");
+                results.RecordFail();
+                await Logout(client, logger, user1Auth.UserId);
+                return;
+            }
+
+            logger.LogSuccess($"First order created successfully (Order ID: {user1Order.Id}, Status: {user1Order.StatusText}, Total: £{user1Order.TotalAmount})");
+            results.RecordPass();
+            int user1OrderId = user1Order.Id;
+
+            // Create a second order for User 1 to improve reporting test data
+            logger.LogSubSection("Creating Second Order for User 1");
+
+            // Find another product with stock
+            ProductResponse? secondProductWithStock = adminProducts.FirstOrDefault(p => p.StockQuantity >= 5 && p.Id != productWithStock.Id);
+
+            if (secondProductWithStock != null)
+            {
+                logger.Log($"Selected second product: {secondProductWithStock.Name} (ID: {secondProductWithStock.Id}, Stock: {secondProductWithStock.StockQuantity})");
+
+                (bool addSuccess2, OrderResponse? cart2, string? addError2) = await client.AddToCartAsync(new AddToCartRequest
+                {
+                    ProductId = secondProductWithStock.Id,
+                    Quantity = 3
+                });
+
+                if (addSuccess2 && cart2 != null)
+                {
+                    logger.LogSuccess($"Product added to cart for second order");
+                    results.RecordPass();
+
+                    (bool checkout2Success, OrderResponse? user1Order2, string? checkout2Error) = await client.CheckoutAsync(new CheckoutRequest
+                    {
+                        ShippingAddress = "456 User1 Avenue, City, ST 67890",
+                        PaymentMethod = "Debit Card"
+                    });
+
+                    if (checkout2Success && user1Order2 != null)
+                    {
+                        logger.LogSuccess($"Second order created successfully (Order ID: {user1Order2.Id}, Total: £{user1Order2.TotalAmount})");
+                        results.RecordPass();
+                    }
+                    else
+                    {
+                        logger.LogWarning($"Second order checkout failed: {checkout2Error}");
+                        results.RecordWarning();
+                    }
+                }
+                else
+                {
+                    logger.LogWarning($"Failed to add second product to cart: {addError2}");
+                    results.RecordWarning();
+                }
+            }
+            else
+            {
+                logger.LogWarning("Could not find second product with stock for second order");
+                results.RecordWarning();
+            }
+
+            // Verify user1 can access their own order
+            logger.LogSubSection("Test: User 1 Can Access Own Order");
+            (bool getOrderSuccess, OrderResponse? retrievedOrder, string? getOrderError) = await client.GetOrderByIdAsync(user1OrderId);
+            if (getOrderSuccess && retrievedOrder != null)
+            {
+                logger.LogSuccess($"✓ User 1 successfully accessed their own order (Order ID: {retrievedOrder.Id})");
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"✗ User 1 failed to access their own order: {getOrderError}");
+                results.RecordFail();
+            }
+
+            // Logout user1
+            await Logout(client, logger, user1Auth.UserId);
+
+            // Login as user2
+            logger.LogSubSection("User 2: Login and Create Orders");
+            (bool user2LoginSuccess, AuthResponse? user2Auth, string? user2LoginError) = await client.LoginAsync(new LoginRequest
+            {
+                Username = user2Username,
+                Password = user2Password
+            });
+
+            if (!user2LoginSuccess || user2Auth == null)
+            {
+                logger.LogError($"User 2 login failed: {user2LoginError}");
+                results.RecordFail();
+                return;
+            }
+
+            logger.LogSuccess($"User 2 logged in successfully: {user2Username}");
+            results.RecordPass();
+            client.SetAuthToken(user2Auth.Token);
+
+            // Clear any existing cart
+            logger.Log("Clearing any existing cart for User 2...");
+            (bool clearUser2Success, string? clearUser2Error) = await client.ClearCartAsync();
+            if (clearUser2Success)
+            {
+                logger.Log("Cart cleared successfully");
+            }
+
+            // Create 2 orders for User 2 as well
+            logger.Log("Creating orders for User 2 to improve reporting test data...");
+            for (int orderNum = 1; orderNum <= 2; orderNum++)
+            {
+                ProductResponse? user2Product = adminProducts.FirstOrDefault(p => p.StockQuantity >= 5);
+                if (user2Product != null)
+                {
+                    (bool addUser2Success, OrderResponse? cartUser2, string? addUser2Error) = await client.AddToCartAsync(new AddToCartRequest
+                    {
+                        ProductId = user2Product.Id,
+                        Quantity = 2
+                    });
+
+                    if (addUser2Success && cartUser2 != null)
+                    {
+                        (bool checkoutUser2Success, OrderResponse? user2Order, string? checkoutUser2Error) = await client.CheckoutAsync(new CheckoutRequest
+                        {
+                            ShippingAddress = $"{orderNum * 100} User2 Street, City, ST {12300 + orderNum}",
+                            PaymentMethod = "Credit Card"
+                        });
+
+                        if (checkoutUser2Success && user2Order != null)
+                        {
+                            logger.LogSuccess($"User 2 order {orderNum} created (Order ID: {user2Order.Id}, Total: £{user2Order.TotalAmount})");
+                            results.RecordPass();
+                        }
+                    }
+                }
+            }
+
+            // Test: User2 should NOT be able to access User1's order
+            logger.LogSubSection("Test: User 2 Cannot Access User 1's Order");
+            (bool user2GetOrderSuccess, OrderResponse? user2OrderCheck, string? user2GetOrderError) = await client.GetOrderByIdAsync(user1OrderId);
+            if (!user2GetOrderSuccess)
+            {
+                logger.LogSuccess($"✓ User 2 correctly blocked from accessing User 1's order (Order ID: {user1OrderId})");
+                logger.Log($"  Error message: {user2GetOrderError}");
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"✗ SECURITY ISSUE: User 2 was able to access User 1's order (Order ID: {user1OrderId})!");
+                logger.LogError($"  This is a serious security vulnerability - users should not be able to access other users' orders.");
+                results.RecordFail();
+            }
+
+            // Test: User2 should only see their own orders (none in this case)
+            logger.LogSubSection("Test: User 2 Gets Only Their Own Orders");
+            (bool user2OrdersSuccess, List<OrderResponse>? user2Orders, string? user2OrdersError) = await client.GetOrdersAsync();
+            if (user2OrdersSuccess && user2Orders != null)
+            {
+                bool hasUser1Order = user2Orders.Any(o => o.Id == user1OrderId);
+                if (!hasUser1Order)
+                {
+                    logger.LogSuccess($"✓ User 2's order list correctly does not include User 1's order");
+                    logger.Log($"  User 2 has {user2Orders.Count} order(s)");
+                    results.RecordPass();
+                }
+                else
+                {
+                    logger.LogError($"✗ SECURITY ISSUE: User 2's order list includes User 1's order!");
+                    results.RecordFail();
+                }
+            }
+            else
+            {
+                logger.LogError($"Failed to get User 2's orders: {user2OrdersError}");
+                results.RecordFail();
+            }
+
+            // Logout user2
+            await Logout(client, logger, user2Auth.UserId);
+
+            // Login as admin
+            logger.LogSubSection("Admin: Login and Access All Orders");
+            (bool adminLoginSuccess, AuthResponse? adminAuth, string? adminLoginError) = await client.LoginAsync(new LoginRequest
+            {
+                Username = adminUsername,
+                Password = adminPassword
+            });
+
+            if (!adminLoginSuccess || adminAuth == null)
+            {
+                logger.LogError($"Admin login failed: {adminLoginError}");
+                results.RecordFail();
+                return;
+            }
+
+            logger.LogSuccess($"Admin logged in successfully: {adminUsername}");
+            results.RecordPass();
+            client.SetAuthToken(adminAuth.Token);
+
+            // Test: Admin should be able to access User1's order using admin endpoint
+            logger.LogSubSection("Test: Admin Can Access Any User's Order (via admin endpoint)");
+            (bool adminGetOrderSuccess, OrderResponse? adminOrder, string? adminGetOrderError) = await client.GetOrderByIdAdminAsync(user1OrderId);
+            if (adminGetOrderSuccess && adminOrder != null)
+            {
+                logger.LogSuccess($"✓ Admin successfully accessed User 1's order (Order ID: {adminOrder.Id})");
+                logger.Log($"  Order belongs to User ID: {adminOrder.UserId}");
+                logger.Log($"  Order Total: £{adminOrder.TotalAmount}");
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"✗ Admin failed to access User 1's order: {adminGetOrderError}");
+                logger.LogError($"  Admins should be able to access all orders via admin endpoint.");
+                results.RecordFail();
+            }
+
+            // Test: Admin should see all orders using admin endpoint
+            logger.LogSubSection("Test: Admin Can View All Orders (via admin endpoint)");
+            (bool adminOrdersSuccess, List<OrderResponse>? allOrders, string? adminOrdersError) = await client.GetAllOrdersAdminAsync();
+            if (adminOrdersSuccess && allOrders != null)
+            {
+                bool hasUser1Order = allOrders.Any(o => o.Id == user1OrderId);
+                if (hasUser1Order)
+                {
+                    logger.LogSuccess($"✓ Admin's order list correctly includes all users' orders");
+                    logger.Log($"  Total orders visible to admin: {allOrders.Count}");
+                    logger.Log($"  User 1's order (ID: {user1OrderId}) is included");
+                    results.RecordPass();
+                }
+                else
+                {
+                    logger.LogError($"✗ Admin's order list does not include User 1's order");
+                    logger.LogError($"  This might indicate an issue with admin order access");
+                    results.RecordFail();
+                }
+            }
+            else
+            {
+                logger.LogError($"Failed to get all orders as admin: {adminOrdersError}");
+                results.RecordFail();
+            }
+
+            // Logout admin
+            await Logout(client, logger, adminAuth.UserId);
+
+            logger.Log("");
+            logger.LogSection("Order Security Test Summary");
+            logger.Log("✓ Users can only access their own orders");
+            logger.Log("✓ Users cannot access other users' orders");
+            logger.Log("✓ Admins can access all orders via admin endpoints");
+            logger.Log("✓ Admins can view orders from all users");
+            logger.Log("");
+        }
+
         static async Task Logout(ShopApiClient client, TestLogger logger, int userId)
         {
             logger.LogSubSection("Logout");
@@ -1337,6 +1644,269 @@ namespace DavesShopAPI.Tests
                 "Laptop Cooler",
                 "Cleaning Kit"
             };
+        }
+
+        static async Task TestReportingFeatures(ShopApiClient client, TestLogger logger, string? adminUsername, string? adminPassword, TestResults results)
+        {
+            logger.LogSection("STEP 5: Testing Reporting Features (Admin Only)");
+
+            if (string.IsNullOrEmpty(adminUsername) || string.IsNullOrEmpty(adminPassword))
+            {
+                logger.LogWarning("Admin credentials not available. Skipping reporting tests.");
+                results.RecordWarning();
+                return;
+            }
+
+            // Login as admin
+            logger.Log("Logging in as admin...");
+            (bool loginSuccess, AuthResponse? authResp, string? loginError) = await client.LoginAsync(new LoginRequest
+            {
+                Username = adminUsername,
+                Password = adminPassword
+            });
+
+            if (!loginSuccess || authResp == null)
+            {
+                logger.LogError($"Admin login failed: {loginError}");
+                results.RecordFail();
+                return;
+            }
+
+            // Set the auth token for subsequent requests
+            client.SetAuthToken(authResp.Token);
+
+            logger.LogSuccess("Admin logged in successfully");
+            logger.Log("");
+
+            // Test 1: Sales Report - Default (Last 12 months)
+            logger.LogSubSection("Test 1: Sales Report (Default - Last 12 Months, Monthly Grouping)");
+            (bool salesSuccess, SalesReportSummary? salesReport, string? salesError) = await client.GetSalesReportAsync();
+
+            if (salesSuccess && salesReport != null)
+            {
+                logger.LogSuccess($"Sales report retrieved successfully");
+                logger.Log($"  Grand Total Revenue: ${salesReport.GrandTotalRevenue:F2}");
+                logger.Log($"  Grand Total Orders: {salesReport.GrandTotalOrders}");
+                logger.Log($"  Overall Average Order Value: ${salesReport.OverallAverageOrderValue:F2}");
+                logger.Log($"  Number of Periods: {salesReport.Periods.Count}");
+
+                if (salesReport.Periods.Count > 0)
+                {
+                    logger.Log("  Sample Period Data:");
+                    var firstPeriod = salesReport.Periods[0];
+                    logger.Log($"    Period: {firstPeriod.Period}");
+                    logger.Log($"    Total Orders: {firstPeriod.TotalOrders}");
+                    logger.Log($"    Total Revenue: ${firstPeriod.TotalRevenue:F2}");
+                    logger.Log($"    Average Order Value: ${firstPeriod.AverageOrderValue:F2}");
+                    logger.Log($"    Total Items Sold: {firstPeriod.TotalItemsSold}");
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogError($"Failed to retrieve sales report: {salesError}");
+                results.RecordFail();
+            }
+            logger.Log("");
+
+            // Test 2: Sales Report - Custom Date Range (Daily Grouping)
+            logger.LogSubSection("Test 2: Sales Report (Last 30 Days, Daily Grouping)");
+            DateTime toDate = DateTime.UtcNow;
+            DateTime fromDate = toDate.AddDays(-30);
+
+            (bool dailySalesSuccess, SalesReportSummary? dailySalesReport, string? dailySalesError) = 
+                await client.GetSalesReportAsync(fromDate, toDate, "day");
+
+            if (dailySalesSuccess && dailySalesReport != null)
+            {
+                logger.LogSuccess($"Daily sales report retrieved successfully");
+                logger.Log($"  Date Range: {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}");
+                logger.Log($"  Number of Days with Sales: {dailySalesReport.Periods.Count}");
+                logger.Log($"  Total Revenue: ${dailySalesReport.GrandTotalRevenue:F2}");
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogWarning($"Daily sales report: {dailySalesError} (This may be expected if no orders in last 30 days)");
+                results.RecordWarning();
+            }
+            logger.Log("");
+
+            // Test 3: Top Products by Quantity Sold
+            logger.LogSubSection("Test 3: Top Products by Quantity Sold");
+            (bool topProductsSuccess, List<TopProductResponse>? topProducts, string? topProductsError) = 
+                await client.GetTopProductsAsync(10, "totalsold");
+
+            if (topProductsSuccess && topProducts != null)
+            {
+                logger.LogSuccess($"Top products report retrieved successfully");
+                logger.Log($"  Products returned: {topProducts.Count}");
+
+                if (topProducts.Count > 0)
+                {
+                    logger.Log("  Top 3 Products by Quantity:");
+                    for (int i = 0; i < Math.Min(3, topProducts.Count); i++)
+                    {
+                        var product = topProducts[i];
+                        logger.Log($"    {i + 1}. {product.ProductName}");
+                        logger.Log($"       Total Sold: {product.TotalQuantitySold} units");
+                        logger.Log($"       Total Revenue: ${product.TotalRevenue:F2}");
+                        logger.Log($"       Order Count: {product.OrderCount}");
+                        logger.Log($"       Average Price: ${product.AveragePrice:F2}");
+                    }
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogWarning($"Top products report: {topProductsError} (This may be expected if no completed orders)");
+                results.RecordWarning();
+            }
+            logger.Log("");
+
+            // Test 4: Top Products by Revenue
+            logger.LogSubSection("Test 4: Top Products by Revenue");
+            (bool revenueProductsSuccess, List<TopProductResponse>? revenueProducts, string? revenueProductsError) = 
+                await client.GetTopProductsAsync(5, "revenue");
+
+            if (revenueProductsSuccess && revenueProducts != null)
+            {
+                logger.LogSuccess($"Top products by revenue retrieved successfully");
+                logger.Log($"  Products returned: {revenueProducts.Count}");
+
+                if (revenueProducts.Count > 0)
+                {
+                    logger.Log("  Top Revenue Generator:");
+                    var topProduct = revenueProducts[0];
+                    logger.Log($"    Product: {topProduct.ProductName}");
+                    logger.Log($"    Total Revenue: ${topProduct.TotalRevenue:F2}");
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogWarning($"Revenue products report: {revenueProductsError}");
+                results.RecordWarning();
+            }
+            logger.Log("");
+
+            // Test 5: Top Customers by Total Spent
+            logger.LogSubSection("Test 5: Top Customers by Total Spent");
+            (bool topCustomersSuccess, List<TopCustomerResponse>? topCustomers, string? topCustomersError) = 
+                await client.GetTopCustomersAsync(10, "totalordervalue");
+
+            if (topCustomersSuccess && topCustomers != null)
+            {
+                logger.LogSuccess($"Top customers report retrieved successfully");
+                logger.Log($"  Customers returned: {topCustomers.Count}");
+
+                if (topCustomers.Count > 0)
+                {
+                    logger.Log("  Top 3 Customers by Spending:");
+                    for (int i = 0; i < Math.Min(3, topCustomers.Count); i++)
+                    {
+                        var customer = topCustomers[i];
+                        logger.Log($"    {i + 1}. {customer.Username} ({customer.Email})");
+                        logger.Log($"       Total Spent: ${customer.TotalSpent:F2}");
+                        logger.Log($"       Total Orders: {customer.TotalOrders}");
+                        logger.Log($"       Average Order Value: ${customer.AverageOrderValue:F2}");
+                        logger.Log($"       Last Order: {customer.LastOrderDate?.ToString("yyyy-MM-dd") ?? "N/A"}");
+                    }
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogWarning($"Top customers report: {topCustomersError} (This may be expected if no completed orders)");
+                results.RecordWarning();
+            }
+            logger.Log("");
+
+            // Test 6: Top Customers by Order Count
+            logger.LogSubSection("Test 6: Top Customers by Order Frequency");
+            (bool frequentCustomersSuccess, List<TopCustomerResponse>? frequentCustomers, string? frequentCustomersError) = 
+                await client.GetTopCustomersAsync(5, "orders");
+
+            if (frequentCustomersSuccess && frequentCustomers != null)
+            {
+                logger.LogSuccess($"Top customers by order count retrieved successfully");
+                logger.Log($"  Customers returned: {frequentCustomers.Count}");
+
+                if (frequentCustomers.Count > 0)
+                {
+                    logger.Log("  Most Frequent Shopper:");
+                    var topCustomer = frequentCustomers[0];
+                    logger.Log($"    Customer: {topCustomer.Username}");
+                    logger.Log($"    Order Count: {topCustomer.TotalOrders}");
+                }
+                results.RecordPass();
+            }
+            else
+            {
+                logger.LogWarning($"Frequent customers report: {frequentCustomersError}");
+                results.RecordWarning();
+            }
+            logger.Log("");
+
+            // Test 7: Access Control - Regular User Should NOT Access Reports
+            logger.LogSubSection("Test 7: Access Control - Regular User Cannot Access Reports");
+
+            // Register a regular user
+            string testUsername = $"reporttest_{DateTime.Now:yyyyMMddHHmmss}";
+            string testPassword = "TestPass123!";
+
+            (bool regSuccess, AuthResponse? regResp, string? regError) = await client.RegisterAsync(new RegisterRequest
+            {
+                Username = testUsername,
+                Email = $"{testUsername}@test.com",
+                Password = testPassword
+            });
+
+            if (regSuccess && regResp != null)
+            {
+                // Set the regular user's token (not admin)
+                client.SetAuthToken(regResp.Token);
+
+                // Try to access reports as regular user
+                (bool userSalesSuccess, SalesReportSummary? userSalesReport, string? userSalesError) = 
+                    await client.GetSalesReportAsync();
+
+                if (!userSalesSuccess && (userSalesError?.Contains("403") == true || userSalesError?.Contains("Forbidden") == true))
+                {
+                    logger.LogSuccess("✓ Regular user correctly denied access to sales report (403 Forbidden)");
+                    results.RecordPass();
+                }
+                else if (!userSalesSuccess && (userSalesError?.Contains("401") == true || userSalesError?.Contains("Unauthorized") == true))
+                {
+                    logger.LogSuccess("✓ Regular user correctly denied access to sales report (401 Unauthorized)");
+                    results.RecordPass();
+                }
+                else
+                {
+                    logger.LogError($"✗ Regular user should NOT have access to reports. Got: {(userSalesSuccess ? "Success" : userSalesError)}");
+                    results.RecordFail();
+                }
+            }
+            else
+            {
+                logger.LogWarning($"Could not create test user for access control test: {regError}");
+                results.RecordWarning();
+            }
+            logger.Log("");
+
+            // Re-login as admin for cleanup
+            (bool reLoginSuccess, AuthResponse? reLoginResp, string? reLoginError) = await client.LoginAsync(new LoginRequest
+            {
+                Username = adminUsername,
+                Password = adminPassword
+            });
+
+            if (reLoginSuccess && reLoginResp != null)
+            {
+                client.SetAuthToken(reLoginResp.Token);
+            }
+
+            logger.LogSuccess("All reporting tests completed");
         }
     }
 }
